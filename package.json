@@ -6,6 +6,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "dev": "node tools/serve.js",
+
     "web:dev": "set PATH=..\\tools\\node-v20.19.0-win-x64;%PATH%&& node tools/serve.js",
     "prepare:web": "set PATH=..\\tools\\node-v20.19.0-win-x64;%PATH%&& node tools/prepare-web.js",
     "icons": "set PATH=..\\tools\\node-v20.19.0-win-x64;%PATH%&& node tools/generate-icons.js && node tools/prepare-web.js && capacitor-assets generate --android --pwa",

@@ -12,7 +12,7 @@ Aplicación para registrar gastos, compartir comprobantes y sincronizar los dato
 
 ## Desarrollo
 
-Ejecuta `npm install` y luego `npm run web:dev` para iniciar el servidor web local.
+Ejecuta `npm run dev` para iniciar el servidor web local en http://localhost:3000. Funciona en Windows, macOS y Linux y no requiere `npm install`. Usa la variable de entorno `PORT` para cambiar el puerto.
 
 Para generar recursos y compilar Android, configura Java 17 y Android SDK, y ejecuta `npm run android:build`. Para Windows usa `npm run desktop:build`.
 
