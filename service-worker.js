@@ -1,7 +1,7 @@
-const CACHE_NAME = 'gastos-cache-v6';
+const CACHE_NAME = 'gastos-cache-v8-accounts';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './manifest.json',
-  './assets/logo.jpg', './assets/icon-192.png', './assets/icon-512.png', './assets/apple-touch-icon.png',
+  './assets/logo.jpg', './assets/icon-192.png', './assets/icon-512.png', './assets/apple-touch-icon.png', './supabase-config.js',
   './assets/vendor/xlsx.full.min.js', './assets/vendor/jspdf.umd.min.js',
 ];
 

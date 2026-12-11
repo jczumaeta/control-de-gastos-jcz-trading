@@ -1,7 +1,26 @@
 const STORAGE_KEY = 'gastos-tracker-v1';
-const SUPABASE_URL = 'https://sncxzaoofbpwfekdumej.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNuY3h6YW9vZmJwd2Zla2R1bWVqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk2ODM1ODAsImV4cCI6MjEwNTI1OTU4MH0.xMl7tyuKyGhmgq2jh_etnasWkpdhCaVoqVSA8wZjNYg';
-const cloudClient = window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const SUPABASE_URL = window.SUPABASE_CONFIG?.url || '';
+const SUPABASE_ANON_KEY = window.SUPABASE_CONFIG?.anonKey || '';
+const cloudClient = SUPABASE_URL && SUPABASE_ANON_KEY
+  ? window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storageKey: 'gastos-supabase-auth-v2',
+      },
+    })
+  : null;
+
+try {
+  if (!sessionStorage.getItem('gastos-auth-reset-v2')) {
+    localStorage.removeItem('sb-vhuakvjdpxmijrjoytpk-auth-token');
+    localStorage.removeItem('gastos-supabase-auth-v2');
+    sessionStorage.setItem('gastos-auth-reset-v2', '1');
+  }
+} catch (error) {
+  // Storage can be unavailable in restricted contexts.
+}
 
 const state = {
   view: 'daily',
@@ -100,9 +119,13 @@ function normalizeDateInput(dateValue) {
   return `${year}-${month}-${day}`;
 }
 
-function loadRecords() {
+function storageKeyForUser(userId) {
+  return userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
+}
+
+function loadRecords(userId = null) {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    const saved = JSON.parse(localStorage.getItem(storageKeyForUser(userId)) || '[]');
     return Array.isArray(saved) ? saved : [];
   } catch (error) {
     return [];
@@ -110,7 +133,8 @@ function loadRecords() {
 }
 
 function saveRecords() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.records));
+  const key = storageKeyForUser(currentUser?.id);
+  localStorage.setItem(key, JSON.stringify(state.records));
 }
 
 function cloudRecordFromLocal(record) {
@@ -139,23 +163,17 @@ function localRecordFromCloud(record) {
 }
 
 async function loadCloudRecords() {
+  state.records = [];
   const { data, error } = await cloudClient
     .from('gastos')
     .select('*')
     .order('fecha', { ascending: false });
   if (error) throw error;
 
-  const localRecords = state.records.slice();
-  if (!data?.length && localRecords.length) {
-    const { error: migrationError } = await cloudClient
-      .from('gastos')
-      .insert(localRecords.map(cloudRecordFromLocal));
-    if (migrationError) throw migrationError;
-    state.records = localRecords;
-    return;
-  }
-
   state.records = (data || []).map(localRecordFromCloud);
+  state.selectedRecordIds.clear();
+  state.editingRecordId = null;
+  state.openRecordId = null;
   saveRecords();
 }
 
@@ -181,6 +199,17 @@ function setAuthMessage(message, isError = true) {
   authMessage.style.color = isError ? 'var(--danger)' : 'var(--success)';
 }
 
+function friendlySupabaseError(error) {
+  const text = String(error?.message || error || '').toLowerCase();
+  if (text.includes('failed to fetch') || text.includes('network') || text.includes('fetch')) {
+    return 'No se pudo conectar con el nuevo proyecto Supabase. Borra caché e inicia sesión nuevamente.';
+  }
+  if (text.includes('invalid login credentials') || text.includes('credentials')) {
+    return 'Correo o contraseña incorrectos. Si acabas de crear la cuenta, confirma el correo primero.';
+  }
+  return error?.message || String(error || 'No se pudo completar la operación.');
+}
+
 function showAuthenticatedApp(user) {
   currentUser = user;
   authGate.hidden = true;
@@ -193,6 +222,11 @@ function showAuthenticatedApp(user) {
 }
 
 function showAuthGate() {
+  state.records = [];
+  state.selectedRecordIds.clear();
+  state.editingRecordId = null;
+  state.openRecordId = null;
+  state.selectedDate = null;
   currentUser = null;
   authGate.hidden = false;
   appContent.hidden = true;
@@ -261,7 +295,7 @@ function bindAuth() {
     try {
       await authenticate(authEmail.value.trim(), authPassword.value, false);
     } catch (error) {
-      setAuthMessage(error.message || 'Correo o contraseña incorrectos.');
+      setAuthMessage(friendlySupabaseError(error));
     }
   });
 
@@ -271,7 +305,7 @@ function bindAuth() {
     try {
       await authenticate(authEmail.value.trim(), authPassword.value, true);
     } catch (error) {
-      setAuthMessage(error.message || 'No se pudo crear la cuenta.');
+      setAuthMessage(friendlySupabaseError(error));
     }
   });
 
@@ -286,14 +320,34 @@ function bindAuth() {
       if (error) throw error;
       setAuthMessage('Correo reenviado. Revisa spam, promociones y correo no deseado.', false);
     } catch (error) {
-      setAuthMessage(error.message || 'No se pudo reenviar el correo.');
+      setAuthMessage(friendlySupabaseError(error));
     }
   });
 
   signOutBtn.addEventListener('click', async () => {
-    await cloudClient.auth.signOut();
+    try {
+      await cloudClient.auth.signOut({ scope: 'local' });
+      await cloudClient.auth.refreshSession().catch(() => {});
+    } catch (error) {
+      // Continue clearing the local UI even if the remote session request fails.
+    }
+    if (expenseForm) {
+      expenseForm.reset();
+      setDefaultExpenseDate();
+    }
+    capturedImageFile = null;
+    state.editingRecordId = null;
+    state.openRecordId = null;
+    state.selectedRecordIds.clear();
     state.records = [];
-    renderView();
+    state.selectedDate = null;
+    localStorage.removeItem(storageKeyForUser(currentUser?.id));
+    if (recordModal) recordModal.hidden = true;
+    if (shareModal) shareModal.hidden = true;
+    showAuthGate();
+    currentUser = null;
+    authEmail.value = '';
+    authPassword.value = '';
   });
 }
 
